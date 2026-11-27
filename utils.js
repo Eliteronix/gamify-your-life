@@ -240,7 +240,7 @@ module.exports = {
 
 							try {
 								let doneButton = new ButtonBuilder()
-									.setURL(`https://www.eliteronix.de/gamify-done?g=${guild.id}&t=${openCategoryTasks[j].name}`)
+									.setURL(`https://www.eliteronix.de/gamify-done?g=${guild.id}&t=${openCategoryTasks[j].name.replace(/ /g, '%20')}`)
 									.setStyle('Link')
 									.setLabel('Mark as done');
 
