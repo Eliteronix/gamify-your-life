@@ -32,6 +32,7 @@ module.exports = async function (reaction, user) {
 		let task = await DBTasks.findOne({
 			where: {
 				name: taskName,
+				guildId: reaction.message.guild.id,
 			},
 		});
 
@@ -66,6 +67,10 @@ module.exports = async function (reaction, user) {
 		let streakEndDate = new Date();
 		let dateDiff = streakEndDate - task.dateLastDone;
 		streakEndDate.setTime(streakEndDate.getTime() + dateDiff);
+
+		streakEndDate.setDate(streakEndDate.getDate() + 1);
+
+		task.streakEndDate = streakEndDate;
 
 		await task.save();
 

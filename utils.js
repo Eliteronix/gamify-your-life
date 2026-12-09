@@ -1,6 +1,11 @@
-const { DBProcessQueue, DBCategories, DBTasks, DBTaskCategories, DBGuildSettings, DBTriggers } = require('./dbObjects');
+const { DBProcessQueue, DBCategories, DBTasks, DBTaskCategories, DBGuildSettings, DBTriggers, DBXpLog } = require('./dbObjects');
 const { Op } = require('sequelize');
 const { ChannelType, ButtonBuilder, ActionRowBuilder } = require('discord.js');
+
+const XP_PER_COMPLETION = 10;
+// Bonus XP for every consecutive completion after the first one
+const XP_PER_STREAK_STEP = 1;
+const MAX_STREAK_BONUS = 10;
 
 module.exports = {
 	executeNextProcessQueueTask: async function (client) {
@@ -79,6 +84,38 @@ module.exports = {
 				type: ChannelType.GuildCategory
 			});
 		}
+
+		// Show the level and total XP of the server
+		let totalXp = await DBXpLog.sum('amount', { where: { guildId: guild.id } }) || 0;
+		let xpChannelName = `⭐ Level ${Math.floor(Math.sqrt(totalXp / 100)) + 1} - ${totalXp} XP`;
+		let xpChannel = statsCategory.children.cache.find(c => c.name.startsWith('⭐ '));
+
+		if (!xpChannel) {
+			await guild.channels.create({
+				name: xpChannelName,
+				type: ChannelType.GuildVoice,
+				parent: statsCategory
+			});
+		} else if (xpChannel.name !== xpChannelName) {
+			// Not awaited as Discord heavily rate limits channel renames
+			xpChannel.setName(xpChannelName).catch(e => console.error('Error renaming XP channel', e));
+		}
+
+		// XP earned by each task
+		let xpEntries = await DBXpLog.findAll({
+			attributes: ['taskId', 'amount'],
+			where: {
+				guildId: guild.id
+			}
+		});
+
+		let taskXp = {};
+
+		for (const entry of xpEntries) {
+			taskXp[entry.taskId] = (taskXp[entry.taskId] || 0) + entry.amount;
+		}
+
+		const formatTaskXp = taskId => ` - Level ${Math.floor(Math.sqrt((taskXp[taskId] || 0) / 100)) + 1} (${taskXp[taskId] || 0} XP)`;
 
 		// Create category channels under open and done
 		let statsCategoryChannels = statsCategory.children.cache.filter(c => c.type === ChannelType.GuildVoice);
@@ -204,6 +241,8 @@ module.exports = {
 					}
 				}
 
+				messageToSend = messageToSend + formatTaskXp(openCategoryTasks[j].id);
+
 				let openCategoryMessage = openCategoryMessages.find(m => m.content === messageToSend);
 
 				// Remove the message from the array so we can check if we need to delete it later
@@ -309,6 +348,8 @@ module.exports = {
 						messageToSend = `${messageToSend} - Relative`;
 					}
 				}
+
+				messageToSend = messageToSend + formatTaskXp(doneCategoryTasks[j].id);
 
 				let doneCategoryMessage = doneCategoryMessages.find(m => m.content === messageToSend);
 
@@ -423,6 +464,9 @@ module.exports = {
 		}
 	},
 	async markTaskAsDone(task, guildId) {
+		// Prevents awarding XP again if the task is already done
+		const wasDone = task.done;
+
 		task.done = true;
 		task.dateLastDone = new Date();
 
@@ -472,6 +516,12 @@ module.exports = {
 		}
 
 		await task.save();
+
+		if (!wasDone) {
+			const streakBonus = Math.min((task.streak - 1) * XP_PER_STREAK_STEP, MAX_STREAK_BONUS);
+
+			await DBXpLog.create({ guildId: guildId, taskId: task.id, amount: XP_PER_COMPLETION + streakBonus });
+		}
 
 		// Set streak for categories
 		let taskCategories = await DBTaskCategories.findAll({
@@ -549,15 +599,18 @@ module.exports = {
 			});
 
 			if (actionTask) {
+				// Only done tasks get a new end date so that triggers can't keep extending the streak of an open task
+				if (actionTask.done) {
+					let streakEndDate = new Date();
+					let dateDiff = streakEndDate - actionTask.dateLastDone;
+					streakEndDate.setTime(streakEndDate.getTime() + dateDiff);
+
+					streakEndDate.setDate(streakEndDate.getDate() + 1);
+
+					actionTask.streakEndDate = streakEndDate;
+				}
+
 				actionTask.done = false;
-
-				let streakEndDate = new Date();
-				let dateDiff = streakEndDate - task.dateLastDone;
-				streakEndDate.setTime(streakEndDate.getTime() + dateDiff);
-
-				streakEndDate.setDate(streakEndDate.getDate() + 1);
-
-				task.streakEndDate = streakEndDate;
 
 				actionTask.dateReopen = null;
 				await actionTask.save();

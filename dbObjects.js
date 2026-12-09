@@ -37,6 +37,7 @@ const DBGuildSettings = require('./models/DBGuildSettings')(mainData, Sequelize.
 const DBTaskCategories = require('./models/DBTaskCategories')(mainData, Sequelize.DataTypes);
 const DBTasks = require('./models/DBTasks')(mainData, Sequelize.DataTypes);
 const DBTriggers = require('./models/DBTriggers')(mainData, Sequelize.DataTypes);
+const DBXpLog = require('./models/DBXpLog')(mainData, Sequelize.DataTypes);
 
 module.exports = {
 	DBProcessQueue,
@@ -45,4 +46,5 @@ module.exports = {
 	DBTaskCategories,
 	DBTasks,
 	DBTriggers,
+	DBXpLog,
 };
