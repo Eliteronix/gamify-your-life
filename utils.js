@@ -1,6 +1,7 @@
 const { DBProcessQueue, DBCategories, DBTasks, DBTaskCategories, DBGuildSettings, DBTriggers, DBXpLog } = require('./dbObjects');
 const { Op } = require('sequelize');
 const { ChannelType, ButtonBuilder, ActionRowBuilder } = require('discord.js');
+const { getDailyQuests, DAILY_QUEST_XP_MULTIPLIER } = require('./dailyQuests');
 
 const XP_PER_COMPLETION = 10;
 // Bonus XP for every consecutive completion after the first one
@@ -467,6 +468,24 @@ module.exports = {
 		// Prevents awarding XP again if the task is already done
 		const wasDone = task.done;
 
+		// Has to be checked before the task gets changed as the selection depends on it
+		const allTasks = await DBTasks.findAll({
+			attributes: ['id', 'done', 'dateLastDone', 'dateReopen'],
+			where: {
+				guildId: guildId,
+			},
+		});
+
+		const resetSettings = await DBGuildSettings.findOne({
+			attributes: ['dailyResetTime'],
+			where: {
+				guildId: guildId,
+			},
+		});
+
+		const isDailyQuest = getDailyQuests(allTasks, guildId, resetSettings?.dailyResetTime ?? 5)
+			.some(quest => quest.id === task.id);
+
 		task.done = true;
 		task.dateLastDone = new Date();
 
@@ -520,7 +539,7 @@ module.exports = {
 		if (!wasDone) {
 			const streakBonus = Math.min((task.streak - 1) * XP_PER_STREAK_STEP, MAX_STREAK_BONUS);
 
-			await DBXpLog.create({ guildId: guildId, taskId: task.id, amount: XP_PER_COMPLETION + streakBonus });
+			await DBXpLog.create({ guildId: guildId, taskId: task.id, amount: Math.round((XP_PER_COMPLETION + streakBonus) * (isDailyQuest ? DAILY_QUEST_XP_MULTIPLIER : 1)) });
 		}
 
 		// Set streak for categories
